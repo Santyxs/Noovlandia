@@ -1,20 +1,29 @@
-const ipCopiedText = "IP copiada!";
-const ipSpanElement = document.getElementById("ip");
-const originalIPText = ipSpanElement.innerHTML;
+const ipButton = document.getElementById("ip");
+const originalIP = "mc.noovlandia.top";
+const copiedText = "¡IP copiada!";
 
-ipSpanElement.addEventListener("click", () => {
-
-    const tempTextarea = document.createElement("textarea");
-    tempTextarea.textContent = originalIPText;
-
-    document.body.appendChild(tempTextarea);
-    tempTextarea.select();
+ipButton.addEventListener("click", async () => {
+  try {
+    // Método moderno
+    await navigator.clipboard.writeText(originalIP);
+  } catch (err) {
+    // Fallback para navegadores antiguos
+    const textarea = document.createElement("textarea");
+    textarea.value = originalIP;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
     document.execCommand("copy");
-    document.body.removeChild(tempTextarea);
+    document.body.removeChild(textarea);
+  }
 
-    ipSpanElement.innerHTML = `<span class="extrapad">${ipCopiedText}</span>`;
-    
-    setTimeout(() => {
-        ipSpanElement.innerHTML = originalIPText;
-    }, 800);
+  // Feedback visual
+  ipButton.textContent = copiedText;
+  ipButton.classList.add("copied");
+
+  setTimeout(() => {
+    ipButton.textContent = originalIP;
+    ipButton.classList.remove("copied");
+  }, 1400);
 });

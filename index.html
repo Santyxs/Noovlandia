@@ -3,91 +3,102 @@
 
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport"
-        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, shrink-to-fit=no" />
-    <meta name="description"
-        content="Servidor de Minecraft semipremium para Java y Bedrock desde la versión 1.10 hasta la 1.21" />
-    <meta name="keywords" content="Noovlandia, Noovlandia Network, Minecraft, Bedrock, Java">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, shrink-to-fit=no" />
+    
+    <!-- SEO mejorado -->
+    <title>Noovlandia Network | Servidor Minecraft Semipremium Java & Bedrock</title>
+    <meta name="description" content="Únete a Noovlandia Network, el servidor de Minecraft semipremium para Java y Bedrock (1.10 - 1.21). Economía, clanes, eventos, seguridad y soporte 24/7. ¡Juega ahora en mc.noovlandia.top!" />
+    <meta name="keywords" content="Noovlandia, Noovlandia Network, Minecraft, servidor Minecraft, semipremium, Java, Bedrock, survival, PVP, economía, clanes, eventos Minecraft, mc.noovlandia.top" />
+    <meta name="author" content="Noovlandia Network" />
+    <meta name="robots" content="index, follow" />
     <meta name="theme-color" content="#6366f1" />
-    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes" />
 
-    <meta property="og:title" content="Noovlandia">
-    <meta property="og:description" content="Servidor de Minecraft semipremium desde la 1.10 hasta la 1.21">
-    <meta property="og:type" content="website">
-    <meta property="og:site_name" content="Noovlandia Network">
-    <meta property="og:url" content="https://noovlandia.online">
-    <meta property="og:image" content="https://noovlandia.online/assets/logo.png">
-    <meta property="og:image:type" content="image/png">
-    <meta property="og:locale" content="es_ES">
+    <!-- Open Graph corregido y mejorado -->
+    <meta property="og:title" content="Noovlandia Network | Servidor Minecraft Semipremium" />
+    <meta property="og:description" content="Servidor de Minecraft semipremium para Java y Bedrock (1.10 - 1.21). Economía, clanes, eventos y mucho más. IP: mc.noovlandia.top" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Noovlandia Network" />
+    <meta property="og:url" content="https://noovlandia.top" />
+    <meta property="og:image" content="https://noovlandia.top/assets/logo.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:locale" content="es_ES" />
 
-    <title>Noovlandia Network</title>
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Noovlandia Network | Servidor Minecraft" />
+    <meta name="twitter:description" content="Servidor semipremium Java & Bedrock. IP: mc.noovlandia.top" />
+    <meta name="twitter:image" content="https://noovlandia.top/assets/logo.png" />
 
-    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;700&display=swap" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+    <link rel="canonical" href="https://noovlandia.top/" />
 
+    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet" />
     <link rel="stylesheet" href="styles.css" />
-
     <link rel="icon" href="assets/logo.png" type="image/png" />
 </head>
 
 <body>
-
-    <video autoplay muted loop playsinline id="bg-video">
-        <source src="assets/background.mp4" type="video/mp4">
+    <video autoplay muted loop playsinline id="bg-video" poster="">
+        <source src="assets/background.mp4" type="video/mp4" />
     </video>
     <div class="gradient"></div>
 
-    <div class="container">
+    <main class="container">
         <div class="logo">
-            <img src="assets/logo.png" alt="Logo de Noovlandia" />
+            <img src="assets/logo.png" alt="Logo de Noovlandia Network" width="225" height="225" />
         </div>
 
-        <div class="server-name">
-            <br>
-            <div>
-                Juega en <span class="sip" data-ip="mc.noovlandia.top" data-port="25565">
-            </div>
-            </br>
-            <span class="ip" id="ip">mc.noovlandia.top</span>
-            </span>
+        <h1 class="server-name">
+            Juega en
+        </h1>
+
+        <div class="ip-wrapper">
+            <button class="ip" id="ip" aria-label="Copiar IP del servidor" title="Haz clic para copiar">
+                mc.noovlandia.top
+            </button>
+            <span class="copy-hint">Haz clic para copiar</span>
         </div>
+
+        <p class="version-info">Java & Bedrock · 1.10 → 1.21</p>
 
         <hr />
 
-        <div class="items">
-            <a href="http://wiki.noovlandia.top" class="item">
-                <i class="fas fa-book fa-3x"></i>
+        <nav class="items" aria-label="Enlaces principales">
+            <a href="https://wiki.noovlandia.top" class="item" target="_blank" rel="noopener noreferrer">
+                <i class="fas fa-book fa-3x" aria-hidden="true"></i>
                 <p class="title">Wiki</p>
             </a>
 
-            <a href="http://noovlandia.tebex.io" class="item">
-                <i class="fas fa-shopping-cart fa-3x"></i>
+            <a href="https://noovlandia.tebex.io" class="item" target="_blank" rel="noopener noreferrer">
+                <i class="fas fa-shopping-cart fa-3x" aria-hidden="true"></i>
                 <p class="title">Tienda</p>
             </a>
 
-            <a href="http://discord.noovlandia.top" class="item">
-                <i class="fab fa-discord fa-3x"></i>
+            <a href="https://discord.noovlandia.top" class="item" target="_blank" rel="noopener noreferrer">
+                <i class="fab fa-discord fa-3x" aria-hidden="true"></i>
                 <p class="title">Discord</p>
             </a>
-        </div>
+        </nav>
 
         <h2 class="subtitle">Nuestras redes sociales</h2>
 
         <div class="social">
-            <a href="https://instagram.com/noovlandia" class="item">
-                <i class="fab fa-instagram fa-2x"></i>
+            <a href="https://instagram.com/noovlandia" class="item" target="_blank" rel="noopener noreferrer" aria-label="Instagram">
+                <i class="fab fa-instagram fa-2x" aria-hidden="true"></i>
             </a>
-            <a href="https://twitter.com/noovlandia" class="item">
-                <i class="fab fa-twitter fa-2x"></i>
+            <a href="https://twitter.com/noovlandia" class="item" target="_blank" rel="noopener noreferrer" aria-label="Twitter / X">
+                <i class="fab fa-x-twitter fa-2x" aria-hidden="true"></i>
             </a>
-            <a href="https://tiktok.com/@noovlandia" class="item">
-                <i class="fab fa-tiktok fa-2x"></i>
+            <a href="https://tiktok.com/@noovlandia" class="item" target="_blank" rel="noopener noreferrer" aria-label="TikTok">
+                <i class="fab fa-tiktok fa-2x" aria-hidden="true"></i>
             </a>
         </div>
-    </div>
+    </main>
 
     <script src="script.js"></script>
-
 </body>
 
 </html>
