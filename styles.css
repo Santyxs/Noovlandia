@@ -135,10 +135,12 @@ body {
 }
 
 .version-info {
-  font-size: 0.9rem;
-  color: rgba(255, 255, 255, 0.7);
-  margin: 4px 0 0 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  margin: 10px 0 0 0;
   letter-spacing: 0.03em;
+  text-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
 }
 
 hr {
@@ -246,6 +248,10 @@ hr {
   .ip {
     font-size: 1.1rem;
     padding: 11px 22px;
+  }
+
+  .version-info {
+    font-size: 1.1rem;
   }
 
   .items {
