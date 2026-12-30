@@ -1,4 +1,4 @@
-name: Publicar web
+name: Publish web
 
 on:
   push:
