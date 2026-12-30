@@ -13,16 +13,16 @@ use serenity::{
     Client,
 };
 
-const API_URL: &str = "https://integrate.api.nvidia.com/v1/chat/completions";
-const MODELO: &str = "nvidia/nemotron-3.5-lightning-30b-a3b";
+const API_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+const MODELO: &str = "gemini-3.5-flash-lite";
 const ARCHIVO_MEMORIA: &str = "memory.json";
 const ARCHIVO_CANALES: &str = "channels.json";
 const ARCHIVO_STAFF: &str = "staff.json";
 const MARCA_STAFF: &str = "[STAFF]";
 /// Evita que una misma persona mencione al staff sin parar.
 const PAUSA_AVISO: Duration = Duration::from_secs(600);
-/// Segundos de espera antes de cada reintento a NVIDIA.
-const ESPERAS_NVIDIA: [u64; 2] = [2, 5];
+/// Segundos de espera antes de cada reintento a Gemini.
+const ESPERAS_API: [u64; 2] = [2, 5];
 const MAX_MENSAJES: usize = 20; // 10 intercambios por usuario
 
 const INDICE_WIKI: &str = "https://noovlandia.gitbook.io/wiki/llms.txt";
@@ -106,7 +106,7 @@ type Memoria = HashMap<String, Vec<Value>>;
 struct Fallo {
     detalle: String,
     reintentable: bool,
-    /// Segundos que pide esperar NVIDIA, si lo indica.
+    /// Segundos que pide esperar Gemini, si lo indica.
     espera: Option<u64>,
 }
 
@@ -138,7 +138,7 @@ struct Bot {
 
 impl Bot {
     async fn preguntar(&self, historial: &[Value]) -> Result<String, String> {
-        let mut esperas = ESPERAS_NVIDIA.iter();
+        let mut esperas = ESPERAS_API.iter();
         loop {
             let fallo = match self.pedir(historial).await {
                 Ok(respuesta) => return Ok(respuesta),
@@ -164,9 +164,7 @@ impl Bot {
             .json(&json!({
                 "model": MODELO,
                 "messages": mensajes,
-                "temperature": 0.3,
-                "max_tokens": 900,
-                "chat_template_kwargs": { "enable_thinking": false }
+                "max_tokens": 900
             }))
             .send()
             .await
@@ -181,7 +179,7 @@ impl Bot {
                 .and_then(|v| v.parse().ok());
             let detalle = respuesta.text().await.unwrap_or_default();
             return Err(Fallo {
-                detalle: format!("NVIDIA {estado}: {detalle}"),
+                detalle: format!("Gemini {estado}: {detalle}"),
                 reintentable: es_temporal(estado.as_u16()),
                 espera,
             });
@@ -491,7 +489,7 @@ async fn main() {
 
     let bot = Bot {
         http,
-        api_key: variable("NVIDIA_API_KEY"),
+        api_key: variable("GEMINI_API_KEY"),
         sistema,
         memoria: Mutex::new(memoria),
         canales: Mutex::new(canales),
