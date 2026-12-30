@@ -1,0 +1,15 @@
+[package]
+name = "santitos-bot"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+
+[dependencies]
+dotenvy = "0.15"
+reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }
+serde_json = "1.0.157"
+serenity = { version = "0.12", default-features = false, features = ["client", "gateway", "model", "native_tls_backend"] }
+tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "time"] }
+
+[profile.release]
+strip = true

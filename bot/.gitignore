@@ -1,0 +1,6 @@
+/target
+.env
+memory.json
+channels.json
+*.tmp
+staff.json
