@@ -1,5 +1,5 @@
 [package]
-name = "santitos-bot"
+name = "noovlandia-bot"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.98"
@@ -12,5 +12,5 @@ serenity = { version = "0.12", default-features = false, features = ["client", "
 tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "time"] }
 
 [[bin]]
-name = "santitos-bot"
+name = "noovlandia-bot"
 path = "main.rs"

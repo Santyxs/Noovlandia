@@ -665,6 +665,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "noovlandia-bot"
+version = "0.1.0"
+dependencies = [
+ "dotenvy",
+ "reqwest",
+ "serde_json",
+ "serenity",
+ "tokio",
+]
+
+[[package]]
 name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -881,17 +892,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "santitos-bot"
-version = "0.1.0"
-dependencies = [
- "dotenvy",
- "reqwest",
- "serde_json",
- "serenity",
- "tokio",
-]
 
 [[package]]
 name = "schannel"
