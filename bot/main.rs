@@ -208,13 +208,13 @@ fn guardar(ruta: &str, contenido: serde_json::Result<Vec<u8>>) -> std::io::Resul
 
 fn comando_canal() -> CreateCommand {
     CreateCommand::new("channel")
-        .description("Configure the support channel")
+        .description("Configura el canal de soporte")
         .default_member_permissions(Permissions::MANAGE_GUILD)
         .dm_permission(false)
         .add_option(
-            CreateCommandOption::new(CommandOptionType::SubCommand, "set", "Choose the support channel")
+            CreateCommandOption::new(CommandOptionType::SubCommand, "set", "Elige el canal de soporte")
                 .add_sub_option(
-                    CreateCommandOption::new(CommandOptionType::Channel, "channel", "Channel where the bot will reply")
+                    CreateCommandOption::new(CommandOptionType::Channel, "channel", "Canal donde responderá el bot")
                         .channel_types(vec![ChannelType::Text])
                         .required(true),
                 ),
@@ -223,21 +223,21 @@ fn comando_canal() -> CreateCommand {
             CreateCommandOption::new(
                 CommandOptionType::SubCommand,
                 "staff",
-                "Set the role to ping when the bot can't help (empty to disable)",
+                "Rol al que avisar si el bot no puede ayudar (vacío para desactivar)",
             )
-            .add_sub_option(CreateCommandOption::new(CommandOptionType::Role, "role", "Staff role")),
+            .add_sub_option(CreateCommandOption::new(CommandOptionType::Role, "role", "Rol de staff")),
         )
         .add_option(CreateCommandOption::new(
             CommandOptionType::SubCommand,
             "remove",
-            "Reply only when mentioned again",
+            "Vuelve a responder solo con mención",
         ))
 }
 
 impl Bot {
     async fn configurar_canal(&self, comando: &CommandInteraction) -> String {
         let Some(servidor) = comando.guild_id else {
-            return "This command only works in a server.".into();
+            return "Este comando solo funciona en un servidor.".into();
         };
         // Se comprueba aquí también: los permisos del comando se pueden cambiar en Discord.
         let permitido = comando
@@ -246,10 +246,10 @@ impl Bot {
             .and_then(|m| m.permissions)
             .is_some_and(|p| p.manage_guild());
         if !permitido {
-            return "You need the Manage Server permission.".into();
+            return "Necesitas el permiso Gestionar servidor.".into();
         }
         let Some(sub) = comando.data.options.first() else {
-            return "Missing subcommand.".into();
+            return "Falta el subcomando.".into();
         };
         if sub.name == "staff" {
             let rol = match &sub.value {
@@ -272,16 +272,16 @@ impl Bot {
         let aviso = match (sub.name.as_str(), elegido) {
             ("set", Some(canal)) => {
                 nuevos.insert(servidor.get(), canal.get());
-                format!("Support channel: <#{canal}>")
+                format!("✅ Canal de soporte: <#{canal}>")
             }
             ("remove", _) => {
                 nuevos.remove(&servidor.get());
-                "Channel removed. I now reply only when mentioned.".into()
+                "Canal quitado. Ahora solo respondo con mención.".into()
             }
-            _ => return "Invalid command.".into(),
+            _ => return "Comando no válido.".into(),
         };
         if guardar(ARCHIVO_CANALES, serde_json::to_vec(&nuevos)).is_err() {
-            return "I couldn't save the setting.".into();
+            return "No he podido guardar la configuración.".into();
         }
         *canales = nuevos;
         aviso
@@ -290,7 +290,7 @@ impl Bot {
     async fn configurar_staff(&self, servidor: u64, rol: Option<RoleId>) -> String {
         // El ID de @everyone coincide con el del servidor.
         if rol.is_some_and(|r| r.get() == servidor) {
-            return "You can't use @everyone as the staff role.".into();
+            return "No puedes usar @everyone como rol de staff.".into();
         }
         let mut staff = self.staff.lock().await;
         let mut nuevos = staff.clone();
@@ -299,15 +299,15 @@ impl Bot {
             None => nuevos.remove(&servidor),
         };
         if guardar(ARCHIVO_STAFF, serde_json::to_vec(&nuevos)).is_err() {
-            return "I couldn't save the setting.".into();
+            return "No he podido guardar la configuración.".into();
         }
         *staff = nuevos;
         match rol {
             Some(rol) => format!(
-                "✅ **Staff role set:** <@&{rol}>\nI'll ping it when I can't solve a question (once every {} minutes per user at most).",
+                "✅ **Rol de staff:** <@&{rol}>\nLo avisaré cuando no pueda resolver una duda (como máximo una vez cada {} minutos por usuario).",
                 PAUSA_AVISO.as_secs() / 60
             ),
-            None => "🔕 **Staff pings disabled.** Use `/channel staff role:@role` to enable them again.".into(),
+            None => "🔕 **Avisos al staff desactivados.** Usa `/channel staff role:@rol` para volver a activarlos.".into(),
         }
     }
 
