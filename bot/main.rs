@@ -71,7 +71,8 @@ async fn cargar_wiki(http: &reqwest::Client) -> (String, bool) {
             for url in &urls {
                 match descargar(http, url).await {
                     Ok(texto) => {
-                        wiki.push_str(&format!("\n\n--- {url} ---\n{texto}"));
+                        let pagina = url.trim_end_matches(".md");
+                        wiki.push_str(&format!("\n\n--- {pagina} ---\n{texto}"));
                         leidas += 1;
                     }
                     Err(e) => eprintln!("Wiki: no se pudo leer {url}: {e}"),
