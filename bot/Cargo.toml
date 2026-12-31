@@ -6,6 +6,8 @@ rust-version = "1.98"
 
 [dependencies]
 dotenvy = "0.15"
+font8x8 = "0.3.1"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }
 serde_json = "1.0.157"
 serenity = { version = "0.12", default-features = false, features = ["client", "gateway", "model", "native_tls_backend"] }
