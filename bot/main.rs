@@ -3,8 +3,10 @@ use std::{collections::HashMap, env, fs, sync::Arc, time::{Duration, Instant}};
 use serde_json::{json, Value};
 use serenity::{
     all::{
-        Command, Context, CreateAllowedMentions, CreateMessage, EventHandler, GatewayIntents, Message,
-        MessageReference, Ready, RoleId, UserId,
+        ChannelType, Command, CommandDataOptionValue, CommandInteraction, CommandOptionType, Context,
+        CreateAllowedMentions, CreateCommand, CreateCommandOption, CreateInteractionResponse,
+        CreateInteractionResponseMessage, CreateMessage, EventHandler, GatewayIntents, Interaction,
+        Message, MessageReference, Permissions, Ready, RoleId, UserId,
     },
     async_trait,
     prelude::{Mutex, RwLock},
@@ -126,9 +128,9 @@ struct Bot {
     api_key: String,
     sistema: Arc<RwLock<String>>,
     memoria: Mutex<Memoria>,
-    canales: Canales,
+    canales: Mutex<Canales>,
     /// Rol de staff de cada servidor.
-    staff: Canales,
+    staff: Mutex<Canales>,
     avisos: Mutex<HashMap<u64, Instant>>,
     // Un candado por usuario: ordena sus mensajes sin hacer esperar a los demás.
     turnos: Mutex<HashMap<String, Arc<Mutex<()>>>>,
@@ -204,11 +206,115 @@ fn guardar(ruta: &str, contenido: serde_json::Result<Vec<u8>>) -> std::io::Resul
     resultado
 }
 
+fn comando_canal() -> CreateCommand {
+    CreateCommand::new("setup")
+        .description("Configura el bot de soporte")
+        .default_member_permissions(Permissions::MANAGE_GUILD)
+        .dm_permission(false)
+        .add_option(
+            CreateCommandOption::new(CommandOptionType::SubCommand, "channel", "Elige el canal de soporte")
+                .add_sub_option(
+                    CreateCommandOption::new(CommandOptionType::Channel, "channel", "Canal donde responderá el bot")
+                        .channel_types(vec![ChannelType::Text])
+                        .required(true),
+                ),
+        )
+        .add_option(
+            CreateCommandOption::new(
+                CommandOptionType::SubCommand,
+                "staff",
+                "Rol al que avisar si el bot no puede ayudar (vacío para desactivar)",
+            )
+            .add_sub_option(CreateCommandOption::new(CommandOptionType::Role, "role", "Rol de staff")),
+        )
+        .add_option(CreateCommandOption::new(
+            CommandOptionType::SubCommand,
+            "remove",
+            "Vuelve a responder solo con mención",
+        ))
+}
+
 impl Bot {
+    async fn configurar_canal(&self, comando: &CommandInteraction) -> String {
+        let Some(servidor) = comando.guild_id else {
+            return "Este comando solo funciona en un servidor.".into();
+        };
+        // Se comprueba aquí también: los permisos del comando se pueden cambiar en Discord.
+        let permitido = comando
+            .member
+            .as_ref()
+            .and_then(|m| m.permissions)
+            .is_some_and(|p| p.manage_guild());
+        if !permitido {
+            return "Necesitas el permiso Gestionar servidor.".into();
+        }
+        let Some(sub) = comando.data.options.first() else {
+            return "Falta el subcomando.".into();
+        };
+        if sub.name == "staff" {
+            let rol = match &sub.value {
+                CommandDataOptionValue::SubCommand(opciones) => {
+                    opciones.first().and_then(|o| o.value.as_role_id())
+                }
+                _ => None,
+            };
+            return self.configurar_staff(servidor.get(), rol).await;
+        }
+        let elegido = match &sub.value {
+            CommandDataOptionValue::SubCommand(opciones) => {
+                opciones.first().and_then(|o| o.value.as_channel_id())
+            }
+            _ => None,
+        };
+
+        let mut canales = self.canales.lock().await;
+        let mut nuevos = canales.clone();
+        let aviso = match (sub.name.as_str(), elegido) {
+            ("channel", Some(canal)) => {
+                nuevos.insert(servidor.get(), canal.get());
+                format!("✅ Canal de soporte: <#{canal}>")
+            }
+            ("remove", _) => {
+                nuevos.remove(&servidor.get());
+                "Canal quitado. Ahora solo respondo con mención.".into()
+            }
+            _ => return "Comando no válido.".into(),
+        };
+        if guardar(ARCHIVO_CANALES, serde_json::to_vec(&nuevos)).is_err() {
+            return "No he podido guardar la configuración.".into();
+        }
+        *canales = nuevos;
+        aviso
+    }
+
+    async fn configurar_staff(&self, servidor: u64, rol: Option<RoleId>) -> String {
+        // El ID de @everyone coincide con el del servidor.
+        if rol.is_some_and(|r| r.get() == servidor) {
+            return "No puedes usar @everyone como rol de staff.".into();
+        }
+        let mut staff = self.staff.lock().await;
+        let mut nuevos = staff.clone();
+        match rol {
+            Some(rol) => nuevos.insert(servidor, rol.get()),
+            None => nuevos.remove(&servidor),
+        };
+        if guardar(ARCHIVO_STAFF, serde_json::to_vec(&nuevos)).is_err() {
+            return "No he podido guardar la configuración.".into();
+        }
+        *staff = nuevos;
+        match rol {
+            Some(rol) => format!(
+                "✅ **Rol de staff:** <@&{rol}>\nLo avisaré cuando no pueda resolver una duda (como máximo una vez cada {} minutos por usuario).",
+                PAUSA_AVISO.as_secs() / 60
+            ),
+            None => "🔕 **Avisos al staff desactivados.** Usa `/setup staff role:@rol` para volver a activarlos.".into(),
+        }
+    }
+
     /// Rol a mencionar, si hay uno configurado y la persona no lo ha avisado hace poco.
     async fn rol_a_avisar(&self, msg: &Message) -> Option<RoleId> {
         let servidor = msg.guild_id?.get();
-        let rol = self.staff.get(&servidor).copied()?;
+        let rol = self.staff.lock().await.get(&servidor).copied()?;
         let mut avisos = self.avisos.lock().await;
         let usuario = msg.author.id.get();
         if avisos.get(&usuario).is_some_and(|t| t.elapsed() < PAUSA_AVISO) {
@@ -255,9 +361,24 @@ async fn avisar(ctx: &Context, msg: &Message, rol: RoleId) {
 impl EventHandler for Bot {
     async fn ready(&self, ctx: Context, ready: Ready) {
         println!("Conectado como {}", ready.user.name);
-        // Lista vacía: borra los comandos slash registrados antes.
-        if let Err(e) = Command::set_global_commands(&ctx.http, vec![]).await {
-            eprintln!("No se pudieron borrar los comandos: {e}");
+        if let Err(e) = Command::set_global_commands(&ctx.http, vec![comando_canal()]).await {
+            eprintln!("No se pudo registrar /setup: {e}");
+        }
+    }
+
+    async fn interaction_create(&self, ctx: Context, interaccion: Interaction) {
+        let Interaction::Command(comando) = interaccion else { return };
+        if comando.data.name != "setup" {
+            return;
+        }
+        let respuesta = CreateInteractionResponseMessage::new()
+            .content(self.configurar_canal(&comando).await)
+            .ephemeral(true);
+        if let Err(e) = comando
+            .create_response(&ctx.http, CreateInteractionResponse::Message(respuesta))
+            .await
+        {
+            eprintln!("Error al responder a /setup: {e}");
         }
     }
 
@@ -271,7 +392,7 @@ impl EventHandler for Bot {
         // Responde en privado, si lo mencionan y en el canal de soporte.
         if let Some(servidor) = msg.guild_id {
             if !msg.mentions.iter().any(|u| u.id == yo) {
-                let canal = self.canales.get(&servidor.get()).copied();
+                let canal = self.canales.lock().await.get(&servidor.get()).copied();
                 // En el canal no se mete cuando alguien responde al mensaje de otra persona.
                 let para_otro = msg.referenced_message.as_ref().is_some_and(|m| m.author.id != yo);
                 if canal != Some(msg.channel_id.get()) || para_otro {
@@ -371,8 +492,8 @@ async fn main() {
         api_key: variable("GEMINI_API_KEY"),
         sistema,
         memoria: Mutex::new(memoria),
-        canales,
-        staff,
+        canales: Mutex::new(canales),
+        staff: Mutex::new(staff),
         avisos: Mutex::default(),
         turnos: Mutex::default(),
     };
