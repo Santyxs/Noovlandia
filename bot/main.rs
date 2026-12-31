@@ -303,8 +303,11 @@ impl Bot {
         }
         *staff = nuevos;
         match rol {
-            Some(rol) => format!("Staff role: <@&{rol}>"),
-            None => "Staff pings disabled.".into(),
+            Some(rol) => format!(
+                "✅ **Staff role set:** <@&{rol}>\nI'll ping it when I can't solve a question (once every {} minutes per user at most).",
+                PAUSA_AVISO.as_secs() / 60
+            ),
+            None => "🔕 **Staff pings disabled.** Use `/channel staff role:@role` to enable them again.".into(),
         }
     }
 
