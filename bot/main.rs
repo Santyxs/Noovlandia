@@ -35,6 +35,8 @@ const ALERT_COOLDOWN: Duration = Duration::from_secs(600);
 const API_RETRY_DELAYS: [u64; 2] = [2, 5];
 /// Color de las tarjetas, el mismo de la web.
 const EMBED_COLOR: u32 = 0x6366f1;
+/// Tiempo mínimo entre dos preguntas de una misma persona, en cualquier canal o por privado.
+const USER_COOLDOWN: Duration = Duration::from_secs(10);
 const MAX_MESSAGES: usize = 20; // 10 intercambios por usuario
 
 const WIKI_INDEX: &str = "https://noovlandia.gitbook.io/wiki/llms.txt";
@@ -60,8 +62,8 @@ Para lo propio de este servidor (normas, comandos, rangos, precios, sanciones o 
 los datos y la documentación de Noovlandia incluida abajo, que tienen prioridad absoluta: si algo del servidor no aparece, dilo. No lo inventes. \
 Por defecto, las preguntas ambiguas sobre misiones, vuelo, comandos, rangos, precios, protecciones, economía, clanes, \
 trabajos, kits, hogares o modalidades se refieren a Noovlandia, porque eres el bot de soporte del servidor. Solo trátalas \
-como preguntas de Minecraft vanilla cuando el usuario lo pida expresamente (por ejemplo, "en vanilla", "sin plugins" \
-o "en un mundo individual"). Para preguntas sobre Noovlandia, no utilices ni menciones Minecraft Wiki Español, aunque la búsqueda \
+como preguntas de Minecraft vanilla cuando el usuario lo pida expresamente (por ejemplo, \"en vanilla\", \"sin plugins\" \
+o \"en un mundo individual\"). Para preguntas sobre Noovlandia, no utilices ni menciones Minecraft Wiki Español, aunque la búsqueda \
 encuentre páginas relacionadas: responde únicamente con la información de Noovlandia. Si la documentación no contiene la respuesta, \
 indica brevemente que no tienes información confirmada y recomienda consultar al staff; no inventes comandos ni sugieras menús genéricos. \
 Cuando pregunten cómo volar en Noovlandia, distingue el comando /pb fly (vuelo dentro de una protección) del tiempo de vuelo \
@@ -168,7 +170,7 @@ fn extract_tebex_package_ids(html: &str) -> Vec<String> {
     while offset < lower.len() {
         let next = ["/package/", "\\/package\\/", "package/"]
             .iter()
-            .filter_map(|marker| lower[offset..].find(*marker).map(|position| (position + marker.len(), *marker)))
+            .filter_map(|marker| lower[offset..].find(*marker).map(|position| (offset + position + marker.len(), *marker)))
             .min_by_key(|(position, _)| *position);
         let Some((digits_start, _)) = next else { break };
         let digits_end = lower[digits_start..]
@@ -635,19 +637,23 @@ fn is_server_specific_question(question: &str) -> bool {
         return false;
     }
 
-    [
+    // Se comparan palabras completas: "extraer" no es "extra" ni "equivale" es "vale".
+    let keywords = [
         "misiones", "mision", "quests", "quest", "rango", "rangos", "dios", "heroe",
         "titan", "elite", "omega", "alfa", "precio", "cuesta", "coste", "vale",
         "tienda", "comprar", "volar", "vuelo", "fly", "proteccion", "protecciones",
-        "/pb", "comando", "comandos", "clan", "clanes", "jobs", "trabajo", "trabajos",
+        "pb", "comando", "comandos", "clan", "clanes", "jobs", "trabajo", "trabajos",
         "economia", "saldo", "monedas", "coins", "kit", "kits", "warp", "home", "homes",
-        "survival earth", "survival", "earth", "modalidad", "sancion", "norma", "staff",
+        "survival", "earth", "modalidad", "sancion", "norma", "staff",
         "ticket", "discord", "noovlandia", "producto", "productos", "paquete", "paquetes",
         "spawner", "spawners", "moneda", "extra", "extras", "desbaneo", "desbanear",
         "migracion", "limpieza", "personalizado", "personalizada", "version", "versiones", "servidor",
-    ]
-    .iter()
-    .any(|keyword| normalized.contains(keyword))
+        "precios", "cuestan", "valen", "comprarlo", "volando", "vuela", "normas", "sanciones",
+        "sancionado", "tickets", "tiendas", "rangos", "warps", "servidores",
+    ];
+    normalized
+        .split(|character: char| !character.is_alphanumeric())
+        .any(|word| keywords.contains(&word))
 }
 
 fn build_noovlandia_question_context() -> String {
@@ -1248,6 +1254,7 @@ struct Bot {
     /// Rol de staff de cada servidor.
     staff_roles: Mutex<GuildChannelMap>,
     alerts: Mutex<HashMap<u64, Instant>>,
+    last_questions: Mutex<HashMap<u64, Instant>>,
     // Un candado por usuario: ordena sus mensajes sin hacer esperar a los demás.
     user_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
@@ -1503,10 +1510,31 @@ impl Bot {
     }
 }
 
-/// Discord admite 2000 caracteres por mensaje.
+/// Registra la pregunta si ya ha pasado el cooldown de esa persona.
+fn take_turn(last: &mut HashMap<u64, Instant>, user: u64, now: Instant) -> bool {
+    if last.get(&user).is_some_and(|t| now.duration_since(*t) < USER_COOLDOWN) {
+        return false;
+    }
+    last.insert(user, now);
+    true
+}
+
+/// La descripción de un embed admite 4096 caracteres.
 fn split_message(text: &str) -> Vec<String> {
-    let characters: Vec<char> = text.chars().collect();
-    characters.chunks(2000).map(|c| c.iter().collect()).collect()
+    const LIMIT: usize = 4096;
+    let mut chunks = Vec::new();
+    let mut rest = text;
+    while let Some((end, _)) = rest.char_indices().nth(LIMIT) {
+        let head = &rest[..end];
+        // Mejor cortar en un salto de línea; si no, en un espacio.
+        let cut = head.rfind('\n').or_else(|| head.rfind(' ')).filter(|&c| c > 0).unwrap_or(end);
+        chunks.push(rest[..cut].trim_end().to_string());
+        rest = rest[cut..].trim_start();
+    }
+    if !rest.is_empty() {
+        chunks.push(rest.to_string());
+    }
+    chunks
 }
 
 async fn send_reply(ctx: &Context, message: &Message, text: &str, recipe_image: Option<Vec<u8>>) {
@@ -1629,6 +1657,13 @@ impl EventHandler for Bot {
         });
         let text = text.trim();
         if text.is_empty() {
+            return;
+        }
+        if !take_turn(&mut *self.last_questions.lock().await, message.author.id.get(), Instant::now()) {
+            // El reloj avisa de que hay que esperar, sin llenar el canal de mensajes.
+            if let Err(e) = message.react(&ctx.http, '⏳').await {
+                eprintln!("No se pudo reaccionar: {e}");
+            }
             return;
         }
         let user_key = message.author.id.to_string();
@@ -1792,6 +1827,7 @@ async fn main() {
         channels: Mutex::new(channels),
         staff_roles: Mutex::new(staff_roles),
         alerts: Mutex::default(),
+        last_questions: Mutex::default(),
         user_locks: Mutex::default(),
     };
 
@@ -1849,6 +1885,32 @@ mod tests {
         assert!(context.contains("Noovlandia Network"));
         assert!(context.contains("no uses Minecraft Wiki"));
         assert!(context.contains("comandos inventados"));
+    }
+
+    #[test]
+    fn matches_server_keywords_as_whole_words() {
+        for question in ["como extraer cobre", "a cuanto equivale un bloque", "para que sirve el hongo warped", "en un mundo normal"] {
+            assert!(!super::is_server_specific_question(question), "{question}");
+        }
+        assert!(super::is_server_specific_question("¿Cómo uso /pb fly?"));
+        assert!(super::is_server_specific_question("cuáles son las normas"));
+    }
+
+    #[test]
+    fn applies_cooldown_per_user() {
+        let mut last = std::collections::HashMap::new();
+        let start = std::time::Instant::now();
+        assert!(super::take_turn(&mut last, 1, start));
+        assert!(!super::take_turn(&mut last, 1, start));
+        assert!(super::take_turn(&mut last, 2, start));
+        assert!(super::take_turn(&mut last, 1, start + super::USER_COOLDOWN));
+    }
+
+    #[test]
+    fn splits_long_replies_between_words() {
+        let chunks = super::split_message("palabra ".repeat(1000).trim_end());
+        assert_eq!(chunks.len(), 2);
+        assert!(chunks.iter().all(|c| c.chars().count() <= 4096 && c.ends_with("palabra")));
     }
 
     #[test]
