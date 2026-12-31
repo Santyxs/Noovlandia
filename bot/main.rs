@@ -11,6 +11,7 @@ use font8x8::{BASIC_FONTS, UnicodeFonts};
 use image::{imageops, ImageFormat, Rgba, RgbaImage};
 use serde_json::{json, Value};
 use serenity::{
+    gateway::ActivityData,
     all::{
         ChannelType, Command, CommandDataOptionValue, CommandInteraction, CommandOptionType, Context,
         CreateAllowedMentions, CreateAttachment, CreateCommand, CreateCommandOption, CreateEmbed,
@@ -265,8 +266,7 @@ fn answer_known_vanilla_question(question: &str) -> Option<String> {
          1. **Un bloque de cobre**: se fabrica con 9 lingotes de cobre en la mesa de crafteo.\n\
          2. **Una calabaza tallada** o una **calabaza luminosa**. Para tallar una calabaza normal, usa unas tijeras sobre ella.\n\n\
          Coloca el bloque de cobre en el suelo y pon la calabaza encima. ¡Eso es todo! Aparecerán el gólem de cobre y un cofre de cobre.\n\n\
-         No se fabrica en la mesa de crafteo: se invoca colocando los bloques en el mundo.\n\n\
-         **Fuente:** [Notas oficiales de Minecraft Java 1.21.9](https://feedback.minecraft.net/hc/en-us/articles/39966147272589-Minecraft-Java-Edition-1-21-9-The-Copper-Age)."
+         No se fabrica en la mesa de crafteo: se invoca colocando los bloques en el mundo."
             .to_string(),
     )
 }
@@ -1124,6 +1124,7 @@ async fn notify_staff(ctx: &Context, message: &Message, role: RoleId) {
 impl EventHandler for Bot {
     async fn ready(&self, ctx: Context, ready: Ready) {
         println!("Conectado como {}", ready.user.name);
+        ctx.set_activity(Some(ActivityData::custom("Jugando en Noovlandia Network")));
         if let Err(e) = Command::set_global_commands(&ctx.http, vec![setup_command()]).await {
             eprintln!("No se pudo registrar /setup: {e}");
         }
