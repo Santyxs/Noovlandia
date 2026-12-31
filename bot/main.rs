@@ -272,8 +272,8 @@ impl EventHandler for Bot {
         if let Some(servidor) = msg.guild_id {
             if !msg.mentions.iter().any(|u| u.id == yo) {
                 let canal = self.canales.get(&servidor.get()).copied();
-                // En el canal no interrumpe conversaciones entre personas.
-                let para_otro = !msg.mentions.is_empty() || msg.referenced_message.as_ref().is_some_and(|m| m.author.id != yo);
+                // En el canal no se mete cuando alguien responde al mensaje de otra persona.
+                let para_otro = msg.referenced_message.as_ref().is_some_and(|m| m.author.id != yo);
                 if canal != Some(msg.channel_id.get()) || para_otro {
                     return;
                 }
@@ -283,6 +283,11 @@ impl EventHandler for Bot {
             .content
             .replace(&format!("<@{yo}>"), "")
             .replace(&format!("<@!{yo}>"), "");
+        // La IA ve el nombre de las personas mencionadas en lugar de su ID.
+        let texto = msg.mentions.iter().filter(|u| u.id != yo).fold(texto, |t, u| {
+            let nombre = format!("@{}", u.name);
+            t.replace(&format!("<@{}>", u.id), &nombre).replace(&format!("<@!{}>", u.id), &nombre)
+        });
         let texto = texto.trim();
         if texto.is_empty() {
             return;
