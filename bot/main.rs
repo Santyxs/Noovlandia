@@ -270,6 +270,9 @@ impl Bot {
         let mut canales = self.canales.lock().await;
         let mut nuevos = canales.clone();
         let aviso = match (sub.name.as_str(), elegido) {
+            ("channel", Some(canal)) if canales.get(&servidor.get()) == Some(&canal.get()) => {
+                return format!("ℹ️ <#{canal}> ya estaba establecido como canal de soporte.");
+            }
             ("channel", Some(canal)) => {
                 nuevos.insert(servidor.get(), canal.get());
                 format!("✅ Canal de soporte: <#{canal}>")
@@ -293,6 +296,9 @@ impl Bot {
             return "No puedes usar @everyone como rol de staff.".into();
         }
         let mut staff = self.staff.lock().await;
+        if let Some(rol) = rol.filter(|r| staff.get(&servidor) == Some(&r.get())) {
+            return format!("ℹ️ <@&{rol}> ya estaba establecido como rol de staff.");
+        }
         let mut nuevos = staff.clone();
         match rol {
             Some(rol) => nuevos.insert(servidor, rol.get()),
