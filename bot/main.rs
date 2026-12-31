@@ -37,6 +37,7 @@ const API_RETRY_DELAYS: [u64; 2] = [2, 5];
 const EMBED_COLOR: u32 = 0x6366f1;
 /// Tiempo mínimo entre dos preguntas de una misma persona, en cualquier canal o por privado.
 const USER_COOLDOWN: Duration = Duration::from_secs(10);
+const WIKI_PARALLEL_PAGES: usize = 8;
 const MAX_MESSAGES: usize = 20; // 10 intercambios por usuario
 
 const WIKI_INDEX: &str = "https://noovlandia.gitbook.io/wiki/llms.txt";
@@ -669,14 +670,7 @@ fn build_noovlandia_question_context() -> String {
 
 /// Responde directamente a una mecánica vanilla conocida, sin depender de Gemini ni de la wiki.
 fn answer_known_vanilla_question(question: &str) -> Option<String> {
-    let normalized = question
-        .to_lowercase()
-        .replace('á', "a")
-        .replace('é', "e")
-        .replace('í', "i")
-        .replace('ó', "o")
-        .replace('ú', "u")
-        .replace('ü', "u");
+    let normalized = normalize_question(question);
 
     let about_copper_golem = normalized.contains("golem de cobre")
         || normalized.contains("copper golem")
@@ -770,14 +764,25 @@ async fn load_wiki(http: &reqwest::Client) -> (String, bool) {
         Ok(index) => {
             let urls = extract_markdown_pages(&index);
             let mut pages_read = 0;
-            for url in &urls {
-                match fetch_text(http, url).await {
-                    Ok(text) => {
-                        let page = url.trim_end_matches(".md");
-                        wiki.push_str(&format!("\n\n--- {page} ---\n{text}"));
-                        pages_read += 1;
+            // Por tandas para no saturar la wiki; el orden de las páginas se conserva.
+            for batch in urls.chunks(WIKI_PARALLEL_PAGES) {
+                let tasks: Vec<_> = batch
+                    .iter()
+                    .map(|url| {
+                        let (client, url) = (http.clone(), url.to_string());
+                        tokio::spawn(async move { (fetch_text(&client, &url).await, url) })
+                    })
+                    .collect();
+                for task in tasks {
+                    match task.await {
+                        Ok((Ok(text), url)) => {
+                            let page = url.trim_end_matches(".md");
+                            wiki.push_str(&format!("\n\n--- {page} ---\n{text}"));
+                            pages_read += 1;
+                        }
+                        Ok((Err(e), url)) => eprintln!("Wiki: no se pudo leer {url}: {e}"),
+                        Err(e) => eprintln!("Wiki: falló una descarga: {e}"),
                     }
-                    Err(e) => eprintln!("Wiki: no se pudo leer {url}: {e}"),
                 }
             }
             println!("Wiki cargada: {pages_read} de {} páginas", urls.len());
@@ -1363,7 +1368,7 @@ impl Bot {
             }
         }
 
-        match render_recipe_png(data, &recipe, &textures) {
+        match tokio::task::block_in_place(|| render_recipe_png(data, &recipe, &textures)) {
             Ok(image) => Some(image),
             Err(error) => {
                 eprintln!("No se pudo generar la tarjeta de receta: {error}");
@@ -1512,7 +1517,8 @@ impl Bot {
 
 /// Registra la pregunta si ya ha pasado el cooldown de esa persona.
 fn take_turn(last: &mut HashMap<u64, Instant>, user: u64, now: Instant) -> bool {
-    if last.get(&user).is_some_and(|t| now.duration_since(*t) < USER_COOLDOWN) {
+    last.retain(|_, t| now.duration_since(*t) < USER_COOLDOWN);
+    if last.contains_key(&user) {
         return false;
     }
     last.insert(user, now);
@@ -1741,7 +1747,7 @@ impl EventHandler for Bot {
                 user_history.drain(..excess);
                 let mut history_store = self.history.lock().await;
                 history_store.insert(user_key, user_history);
-                let _ = save_file(MEMORY_FILE, serde_json::to_vec(&*history_store));
+                let _ = tokio::task::block_in_place(|| save_file(MEMORY_FILE, serde_json::to_vec(&*history_store)));
                 drop(history_store);
                 send_reply(&ctx, &message, &response, recipe_image).await;
                 if needs_staff {
@@ -1773,13 +1779,18 @@ async fn main() {
         .timeout(Duration::from_secs(60))
         .build()
         .expect("cliente HTTP");
-    let (wiki, is_complete) = load_wiki(&http).await;
+    // Las tres fuentes son independientes: se descargan a la vez.
+    let ((wiki, is_complete), tebex_result, minecraft_result) = tokio::join!(
+        load_wiki(&http),
+        load_tebex_catalog(&http),
+        load_minecraft_data(&http),
+    );
     let system_prompt = Arc::new(RwLock::new(build_system_prompt(&wiki)));
     if !is_complete {
         tokio::spawn(retry_wiki_loading(http.clone(), system_prompt.clone(), wiki.len()));
     }
 
-    let initial_tebex_catalog = match load_tebex_catalog(&http).await {
+    let initial_tebex_catalog = match tebex_result {
         Ok(packages) => {
             println!("Tebex: {} productos cargados.", packages.len());
             packages
@@ -1792,7 +1803,7 @@ async fn main() {
     let tebex_catalog = Arc::new(RwLock::new(initial_tebex_catalog));
     tokio::spawn(refresh_tebex_catalog(http.clone(), tebex_catalog.clone()));
 
-    let minecraft_data = match load_minecraft_data(&http).await {
+    let minecraft_data = match minecraft_result {
         Ok(data) => {
             println!("Datos de recetas de Minecraft {} cargados: {} objetos.", data.version, data.items_by_id.len());
             Some(Arc::new(data))
