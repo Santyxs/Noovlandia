@@ -12,6 +12,7 @@ use image::{imageops, ImageFormat, Rgba, RgbaImage};
 use serde_json::{json, Value};
 use serenity::{
     gateway::ActivityData,
+    model::gateway::ActivityType,
     all::{
         ChannelType, Command, CommandDataOptionValue, CommandInteraction, CommandOptionType, Context,
         CreateAllowedMentions, CreateAttachment, CreateCommand, CreateCommandOption, CreateEmbed,
@@ -1124,7 +1125,14 @@ async fn notify_staff(ctx: &Context, message: &Message, role: RoleId) {
 impl EventHandler for Bot {
     async fn ready(&self, ctx: Context, ready: Ready) {
         println!("Conectado como {}", ready.user.name);
-        ctx.set_activity(Some(ActivityData::custom("Jugando en Noovlandia Network")));
+        // Discord limita las presencias de bots a name, state, type y url.
+        // Así se muestra como "Jugando a Noovlandia Network" y se añade el servidor.
+        ctx.set_activity(Some(ActivityData {
+            name: "Noovlandia Network".to_string(),
+            kind: ActivityType::Playing,
+            state: Some("En el servidor mc.noovlandia.top".to_string()),
+            url: None,
+        }));
         if let Err(e) = Command::set_global_commands(&ctx.http, vec![setup_command()]).await {
             eprintln!("No se pudo registrar /setup: {e}");
         }
