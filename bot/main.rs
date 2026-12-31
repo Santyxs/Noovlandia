@@ -361,6 +361,7 @@ async fn avisar(ctx: &Context, msg: &Message, rol: RoleId) {
 impl EventHandler for Bot {
     async fn ready(&self, ctx: Context, ready: Ready) {
         println!("Conectado como {}", ready.user.name);
+        println!("Prueba de actualización automática: OK");
         if let Err(e) = Command::set_global_commands(&ctx.http, vec![comando_canal()]).await {
             eprintln!("No se pudo registrar /channel: {e}");
         }
