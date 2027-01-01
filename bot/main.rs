@@ -146,12 +146,9 @@ async fn fetch_text(http: &reqwest::Client, url: &str) -> Result<String, reqwest
 
 const TEBEX_STORE_URL: &str = "https://noovlandia.tebex.io";
 const TEBEX_REFRESH_INTERVAL: Duration = Duration::from_secs(15 * 60);
-const TEBEX_CATEGORY_URLS: [(&str, &str); 4] = [
-    ("Rangos", "https://noovlandia.tebex.io/category/rangos"),
-    ("Monedas", "https://noovlandia.tebex.io/category/monedas"),
-    ("Spawners", "https://noovlandia.tebex.io/category/spawners"),
-    ("Extras", "https://noovlandia.tebex.io/category/extras"),
-];
+/// Token público de la tienda (Headless API). No es una clave secreta.
+const TEBEX_API_URL: &str =
+    "https://headless.tebex.io/api/accounts/oc43-b99ba2d5b1fc1a949a1e7cb5f250654bf8f897e6";
 
 #[derive(Clone, Debug)]
 struct TebexPackage {
@@ -159,49 +156,6 @@ struct TebexPackage {
     name: String,
     url: String,
     content: String,
-}
-
-async fn fetch_tebex_page(http: &reqwest::Client, url: &str) -> Result<String, String> {
-    let response = http
-        .get(url)
-        .header(
-            reqwest::header::USER_AGENT,
-            "Mozilla/5.0 (compatible; NoovlandiaBot/0.1; +https://noovlandia.tebex.io)",
-        )
-        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml")
-        .header(reqwest::header::ACCEPT_LANGUAGE, "es-ES,es;q=0.9")
-        .timeout(Duration::from_secs(12))
-        .send()
-        .await
-        .map_err(|error| error.to_string())?
-        .error_for_status()
-        .map_err(|error| error.to_string())?;
-    response.text().await.map_err(|error| error.to_string())
-}
-
-fn extract_tebex_package_ids(html: &str) -> Vec<String> {
-    let lower = html.to_ascii_lowercase();
-    let mut ids = Vec::new();
-    let mut offset = 0;
-    while offset < lower.len() {
-        let next = ["/package/", "\\/package\\/", "package/"]
-            .iter()
-            .filter_map(|marker| lower[offset..].find(*marker).map(|position| (offset + position + marker.len(), *marker)))
-            .min_by_key(|(position, _)| *position);
-        let Some((digits_start, _)) = next else { break };
-        let digits_end = lower[digits_start..]
-            .find(|character: char| !character.is_ascii_digit())
-            .map(|length| digits_start + length)
-            .unwrap_or(lower.len());
-        if digits_end > digits_start {
-            let id = lower[digits_start..digits_end].to_string();
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-        offset = digits_end.max(digits_start + 1);
-    }
-    ids
 }
 
 fn decode_tebex_entity(entity: &str) -> Option<char> {
@@ -310,110 +264,59 @@ fn tebex_html_to_text(html: &str) -> String {
     lines.join("\n")
 }
 
-fn extract_tebex_tag_text(html: &str, tag: &str) -> Option<String> {
-    let lower = html.to_ascii_lowercase();
-    let opening = format!("<{tag}");
-    let closing = format!("</{tag}>");
-    let start = lower.find(opening.as_str())?;
-    let content_start = start + lower[start..].find('>')? + 1;
-    let content_end = content_start + lower[content_start..].find(closing.as_str())?;
-    let text = tebex_html_to_text(&html[content_start..content_end]);
-    (!text.trim().is_empty()).then_some(text.trim().to_string())
-}
-
-fn clean_tebex_product_text(html: &str) -> String {
-    let visible = tebex_html_to_text(html);
-    let mut cleaned = Vec::new();
-    for line in visible.lines() {
-        let line = line.trim();
-        let normalized = normalize_question(line);
-        if normalized.starts_with("pagos recientes") || normalized.starts_with("recent payments") {
-            break;
-        }
-        if line.is_empty()
-            || matches!(normalized.as_str(), "login" | "toggle menu" | "close menu" | "#" | "inicio")
-            || normalized.starts_with("noovlandia all rights reserved")
-        {
-            continue;
-        }
-        cleaned.push(line.to_string());
-    }
-    cleaned.join("\n").chars().take(3600).collect()
-}
-
-fn tebex_product_name(html: &str, content: &str) -> String {
-    // En las páginas de paquete de Tebex, el h2 corresponde al nombre del producto.
-    let heading = extract_tebex_tag_text(html, "h2")
-        .or_else(|| extract_tebex_tag_text(html, "h1"));
-    if let Some(name) = heading.filter(|name| !name.is_empty()) {
-        return name;
-    }
-    if let Some(title) = extract_tebex_tag_text(html, "title") {
-        if let Some(name) = title.split('·').last().map(str::trim).filter(|name| !name.is_empty()) {
-            return name.to_string();
-        }
-    }
-    content.lines().find(|line| !line.trim().is_empty()).unwrap_or("Producto Tebex").to_string()
-}
-
-async fn load_tebex_catalog(http: &reqwest::Client) -> Result<Vec<TebexPackage>, String> {
-    let mut category_tasks = tokio::task::JoinSet::new();
-    for (category, url) in TEBEX_CATEGORY_URLS {
-        let client = http.clone();
-        let category = category.to_string();
-        let url = url.to_string();
-        category_tasks.spawn(async move {
-            let html = fetch_tebex_page(&client, &url).await?;
-            Ok::<_, String>((category, html))
-        });
-    }
-
-    let mut discovered = Vec::<(String, String)>::new();
-    while let Some(result) = category_tasks.join_next().await {
-        match result {
-            Ok(Ok((category, html))) => {
-                for id in extract_tebex_package_ids(&html) {
-                    if !discovered.iter().any(|(_, existing_id)| existing_id == &id) {
-                        discovered.push((category.clone(), id));
-                    }
-                }
-            }
-            Ok(Err(error)) => eprintln!("Tebex: no se pudo leer una categoría: {error}"),
-            Err(error) => eprintln!("Tebex: falló una tarea de categoría: {error}"),
-        }
-    }
-
-    if discovered.is_empty() {
-        return Err("No se encontraron paquetes en las categorías públicas de Tebex".into());
-    }
-
-    let mut package_tasks = tokio::task::JoinSet::new();
-    for (category, id) in discovered.into_iter().take(100) {
-        let client = http.clone();
-        package_tasks.spawn(async move {
-            let url = format!("{TEBEX_STORE_URL}/package/{id}");
-            let html = fetch_tebex_page(&client, &url).await?;
-            let content = clean_tebex_product_text(&html);
-            if content.is_empty() {
-                return Err(format!("El paquete {id} no contiene texto legible"));
-            }
-            let name = tebex_product_name(&html, &content);
-            Ok::<_, String>(TebexPackage { category, name, url, content })
-        });
-    }
-
+/// Convierte la respuesta de `categories?includePackages=1` en la lista de productos.
+fn parse_tebex_catalog(response: &Value) -> Vec<TebexPackage> {
     let mut packages = Vec::new();
-    while let Some(result) = package_tasks.join_next().await {
-        match result {
-            Ok(Ok(package)) => packages.push(package),
-            Ok(Err(error)) => eprintln!("Tebex: no se pudo leer un paquete: {error}"),
-            Err(error) => eprintln!("Tebex: falló una tarea de paquete: {error}"),
+    let mut seen = Vec::new();
+    for category in response["data"].as_array().into_iter().flatten() {
+        let category_name = category["name"].as_str().unwrap_or("Tienda");
+        for package in category["packages"].as_array().into_iter().flatten() {
+            let (Some(id), Some(name)) = (package["id"].as_u64(), package["name"].as_str()) else {
+                continue;
+            };
+            if seen.contains(&id) {
+                continue;
+            }
+            seen.push(id);
+            let mut content = String::new();
+            if let Some(price) = package["total_price"].as_f64() {
+                let currency = package["currency"].as_str().unwrap_or("");
+                content.push_str(&format!("Precio: {price:.2} {currency}\n"));
+            }
+            if let Some(discount) = package["discount"].as_f64().filter(|d| *d > 0.0) {
+                content.push_str(&format!("Descuento aplicado: {discount:.2}\n"));
+            }
+            content.push_str(&tebex_html_to_text(package["description"].as_str().unwrap_or("")));
+            packages.push(TebexPackage {
+                category: category_name.to_string(),
+                name: name.trim().to_string(),
+                url: format!("{TEBEX_STORE_URL}/package/{id}"),
+                content: content.chars().take(3600).collect(),
+            });
         }
     }
     packages.sort_by(|left, right| left.category.cmp(&right.category).then(left.name.cmp(&right.name)));
+    packages
+}
 
+async fn load_tebex_catalog(http: &reqwest::Client) -> Result<Vec<TebexPackage>, String> {
+    // El error se muestra sin la URL para no llenar la consola.
+    let describe = |error: reqwest::Error| error.without_url().to_string();
+    let bytes = http
+        .get(format!("{TEBEX_API_URL}/categories?includePackages=1"))
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(describe)?
+        .error_for_status()
+        .map_err(describe)?
+        .bytes()
+        .await
+        .map_err(describe)?;
+    let response: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    let packages = parse_tebex_catalog(&response);
     if packages.is_empty() {
-        Err("No se pudo leer ningún producto de Tebex".into())
+        Err("Tebex no ha devuelto ningún producto".into())
     } else {
         Ok(packages)
     }
@@ -2425,9 +2328,16 @@ mod tests {
     }
 
     #[test]
-    fn extracts_tebex_package_ids_from_category_html() {
-        let html = r#"<a href="/package/5092575">Dios</a><a href="https://noovlandia.tebex.io/package/5092576">Otro</a>"#;
-        assert_eq!(super::extract_tebex_package_ids(html), ["5092575", "5092576"]);
+    fn reads_products_from_the_tebex_api() {
+        let response = serde_json::json!({"data": [{"name": "Rangos", "packages": [{
+            "id": 5092575, "name": "VIP", "total_price": 4.99, "currency": "EUR", "discount": 0,
+            "description": "<p>Vuelo &amp; kits</p>"
+        }]}]});
+        let packages = super::parse_tebex_catalog(&response);
+        assert_eq!(packages.len(), 1);
+        assert!(packages[0].url.ends_with("/package/5092575"));
+        assert!(packages[0].content.contains("Precio: 4.99 EUR"));
+        assert!(packages[0].content.contains("Vuelo & kits"));
     }
 
     #[test]
