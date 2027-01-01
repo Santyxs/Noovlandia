@@ -59,6 +59,8 @@ const MCMETA_URL: &str = "https://raw.githubusercontent.com/misode/mcmeta";
 const MINECRAFT_DATA_CACHE: &str = "minecraft_cache";
 /// Primera versión cuyos datos incluyen las pociones como recetas.
 const BREWING_DATA_VERSION: &str = "26.3";
+const SERVER_ADDRESS: &str = "mc.noovlandia.top";
+const SERVER_STATUS_API: &str = "https://api.mcstatus.io/v2/status/java";
 const RECIPE_IMAGE_FILE: &str = "crafting_recipe.png";
 
 const SYSTEM_PROMPT: &str = "Eres Noovlandia, el bot de soporte de Noovlandia Network, un servidor de Minecraft. \
@@ -1870,6 +1872,59 @@ fn render_brewing_png(
     Ok(output.into_inner())
 }
 
+/// ¿Preguntan si el servidor está en línea o cuánta gente hay?
+fn asks_server_status(question: &str) -> bool {
+    let normalized = normalize_question(question);
+    let words: Vec<&str> = normalized
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let has = |options: &[&str]| words.iter().any(|word| options.contains(word));
+
+    let players = has(&["cuantos", "cuantas", "cuanta"])
+        && has(&["jugadores", "gente", "personas", "usuarios"])
+        && has(&["online", "conectados", "conectadas", "jugando", "servidor", "server", "ahora"]);
+    // "como ..." suele preguntar por otra cosa ("como abro un servidor").
+    let state = !has(&["como"])
+        && has(&["servidor", "server"])
+        && has(&["abierto", "caido", "cayo", "online", "offline", "encendido", "apagado", "activo", "on", "off"]);
+    players || state
+}
+
+/// Texto de respuesta a partir del estado devuelto por la API.
+fn describe_server_status(status: &Value) -> Option<String> {
+    if !status.get("online")?.as_bool()? {
+        // Se avisa al staff: es un problema que tienen que mirar.
+        return Some(format!(
+            "🔴 Ahora mismo **{SERVER_ADDRESS}** parece apagado o no responde. {STAFF_MARKER}"
+        ));
+    }
+    let online = status.pointer("/players/online")?.as_u64()?;
+    let max = status.pointer("/players/max")?.as_u64()?;
+    Some(format!(
+        "🟢 El servidor está **en línea**.\nJugadores conectados: **{online}/{max}**\nIP: `{SERVER_ADDRESS}`"
+    ))
+}
+
+async fn server_status(http: &reqwest::Client) -> String {
+    let status = async {
+        let response = http
+            .get(format!("{SERVER_STATUS_API}/{SERVER_ADDRESS}"))
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await?
+            .error_for_status()?;
+        response.bytes().await
+    };
+    status
+        .await
+        .map_err(|e| eprintln!("No se pudo consultar el estado del servidor: {e}"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|value| describe_server_status(&value))
+        .unwrap_or_else(|| format!("No he podido comprobar el estado ahora mismo. La IP es `{SERVER_ADDRESS}`."))
+}
+
 /// La descripción de un embed admite 4096 caracteres.
 fn split_message(text: &str) -> Vec<String> {
     const LIMIT: usize = 4096;
@@ -2027,7 +2082,10 @@ impl EventHandler for Bot {
         user_history.push(json!({ "role": "user", "content": text }));
 
         // Las consultas vanilla conocidas pueden responderse incluso si la wiki o Gemini fallan.
-        let direct_answer = answer_known_vanilla_question(text);
+        let direct_answer = match answer_known_vanilla_question(text) {
+            None if asks_server_status(text) => Some(server_status(&self.http).await),
+            answer => answer,
+        };
         let server_specific = is_server_specific_question(text);
         // No consultar Minecraft Wiki para preguntas sobre el servidor: sus resultados pueden contaminar la respuesta.
         let minecraft_wiki_pages = if direct_answer.is_some() || server_specific {
@@ -2461,6 +2519,24 @@ mod tests {
         let textures = std::iter::once(("hopper".to_string(), texture.unwrap())).collect();
         assert!(super::render_recipe_png(&data, &recipe, &textures).is_ok());
         assert!(missing.is_empty());
+    }
+
+    #[test]
+    fn detects_server_status_questions() {
+        for question in ["¿El servidor está abierto?", "se ha caído el server", "cuántos jugadores hay conectados", "cuanta gente hay ahora"] {
+            assert!(super::asks_server_status(question), "{question}");
+        }
+        for question in ["como abro un servidor online", "cuántos jugadores puede tener un clan", "cómo hago una tarta"] {
+            assert!(!super::asks_server_status(question), "{question}");
+        }
+    }
+
+    #[test]
+    fn describes_server_status() {
+        let up = serde_json::json!({"online": true, "players": {"online": 3, "max": 100}});
+        assert!(super::describe_server_status(&up).unwrap().contains("3/100"));
+        let down = super::describe_server_status(&serde_json::json!({"online": false})).unwrap();
+        assert!(down.contains(super::STAFF_MARKER));
     }
 
     #[test]
