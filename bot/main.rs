@@ -22,6 +22,11 @@ use serenity::{
     prelude::{Mutex, RwLock},
     Client,
 };
+use serenity::{all::ShardManager, gateway::ConnectionStage};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
 
 const API_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const MODEL: &str = "gemini-3.5-flash-lite";
@@ -1764,6 +1769,59 @@ impl EventHandler for Bot {
     }
 }
 
+/// Respuesta para el monitor: 200 si el bot está conectado a Discord y 503 si no.
+fn health_response(request: &[u8], connected: bool) -> String {
+    let (status, body) = if connected {
+        ("200 OK", "OK")
+    } else {
+        ("503 Service Unavailable", "DESCONECTADO")
+    };
+    // A una petición HEAD se le responde sin cuerpo.
+    let sent = if request.starts_with(b"HEAD ") { "" } else { body };
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sent}",
+        body.len()
+    )
+}
+
+/// Mini web en el puerto del panel para vigilar el bot con UptimeRobot.
+async fn serve_health(port: u16, shards: Arc<ShardManager>) {
+    let listener = match TcpListener::bind(("0.0.0.0", port)).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            eprintln!("No se pudo abrir el puerto {port} para el monitor: {e}");
+            return;
+        }
+    };
+    println!("Monitor disponible en el puerto {port}");
+    loop {
+        let mut stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            Err(e) => {
+                eprintln!("Error en el monitor: {e}");
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
+            }
+        };
+        let shards = shards.clone();
+        tokio::spawn(async move {
+            let exchange = async {
+                let mut request = [0; 1024];
+                let read = stream.read(&mut request).await?;
+                let connected = shards
+                    .runners
+                    .lock()
+                    .await
+                    .values()
+                    .any(|runner| runner.stage == ConnectionStage::Connected);
+                stream.write_all(health_response(&request[..read], connected).as_bytes()).await
+            };
+            // Una conexión que no envía nada no se queda abierta.
+            let _ = tokio::time::timeout(Duration::from_secs(5), exchange).await;
+        });
+    }
+}
+
 fn required_env(name: &str) -> String {
     env::var(name).unwrap_or_else(|_| panic!("Falta la variable de entorno {name}"))
 }
@@ -1851,6 +1909,11 @@ async fn main() {
         .await
         .expect("No se pudo crear el cliente");
 
+    // Pterodactyl (X Systems) indica el puerto asignado en SERVER_PORT.
+    if let Some(port) = env::var("SERVER_PORT").ok().and_then(|p| p.parse().ok()) {
+        tokio::spawn(serve_health(port, client.shard_manager.clone()));
+    }
+
     if let Err(e) = client.start().await {
         eprintln!("Error del Gateway: {e}");
         std::process::exit(1);
@@ -1922,6 +1985,14 @@ mod tests {
         let chunks = super::split_message("palabra ".repeat(1000).trim_end());
         assert_eq!(chunks.len(), 2);
         assert!(chunks.iter().all(|c| c.chars().count() <= 4096 && c.ends_with("palabra")));
+    }
+
+    #[test]
+    fn reports_health_according_to_connection() {
+        let ok = super::health_response(b"GET / HTTP/1.1", true);
+        assert!(ok.starts_with("HTTP/1.1 200") && ok.ends_with("OK"));
+        let down = super::health_response(b"HEAD / HTTP/1.1", false);
+        assert!(down.starts_with("HTTP/1.1 503") && down.ends_with("\r\n\r\n"));
     }
 
     #[test]
