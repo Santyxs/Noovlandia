@@ -1804,13 +1804,12 @@ fn describe_server_status(status: &Value) -> Option<String> {
     if !status.get("online")?.as_bool()? {
         // Se avisa al staff: es un problema que tienen que mirar.
         return Some(format!(
-            "🔴 Ahora mismo **{SERVER_ADDRESS}** parece apagado o no responde. {STAFF_MARKER}"
+            "🔴 Ahora mismo el servidor parece apagado o no responde. {STAFF_MARKER}"
         ));
     }
     let online = status.pointer("/players/online")?.as_u64()?;
-    let max = status.pointer("/players/max")?.as_u64()?;
     Some(format!(
-        "🟢 El servidor está **en línea**.\nJugadores conectados: **{online}/{max}**\nIP: `{SERVER_ADDRESS}`"
+        "🟢 El servidor está **en línea**.\nJugadores conectados: **{online}**"
     ))
 }
 
@@ -1830,7 +1829,7 @@ async fn server_status(http: &reqwest::Client) -> String {
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .and_then(|value| describe_server_status(&value))
-        .unwrap_or_else(|| format!("No he podido comprobar el estado ahora mismo. La IP es `{SERVER_ADDRESS}`."))
+        .unwrap_or_else(|| "No he podido comprobar el estado ahora mismo.".to_string())
 }
 
 /// La descripción de un embed admite 4096 caracteres.
@@ -2449,7 +2448,8 @@ mod tests {
     #[test]
     fn describes_server_status() {
         let up = serde_json::json!({"online": true, "players": {"online": 3, "max": 100}});
-        assert!(super::describe_server_status(&up).unwrap().contains("3/100"));
+        let text = super::describe_server_status(&up).unwrap();
+        assert!(text.ends_with("**3**") && !text.contains(super::SERVER_ADDRESS));
         let down = super::describe_server_status(&serde_json::json!({"online": false})).unwrap();
         assert!(down.contains(super::STAFF_MARKER));
     }
