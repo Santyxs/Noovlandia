@@ -863,7 +863,6 @@ struct CraftingRecipe {
     result_count: u64,
     grid: [[Option<String>; 3]; 3],
     ingredient_counts: HashMap<String, u32>,
-    shapeless: bool,
 }
 
 fn without_namespace(id: &str) -> &str {
@@ -992,10 +991,8 @@ impl MinecraftData {
             .unwrap_or(1)
             .max(1);
         let mut grid: [[Option<String>; 3]; 3] = Default::default();
-        let shapeless;
 
         if let Some(rows) = recipe_data.get("pattern").and_then(Value::as_array) {
-            shapeless = false;
             let rows: Vec<&str> = rows.iter().filter_map(Value::as_str).collect();
             let height = rows.len();
             let width = rows.iter().map(|row| row.chars().count()).max().unwrap_or(0);
@@ -1014,7 +1011,6 @@ impl MinecraftData {
                 }
             }
         } else {
-            shapeless = true;
             let ingredients: Vec<&Value> = match recipe_data.get("ingredients").and_then(Value::as_array) {
                 Some(list) => list.iter().collect(),
                 None => vec![recipe_data.get("input")?, recipe_data.get("material")?],
@@ -1037,7 +1033,7 @@ impl MinecraftData {
             return None;
         }
 
-        Some(CraftingRecipe { result: self.item(name), result_count, grid, ingredient_counts, shapeless })
+        Some(CraftingRecipe { result: self.item(name), result_count, grid, ingredient_counts })
     }
 }
 
@@ -1240,27 +1236,17 @@ fn render_recipe_png(
     let accent = Rgba([129, 140, 248, 255]);
 
     draw_bitmap_text(&mut canvas, 54, 38, "NOOVLANDIA - CRAFTEOS", 3, white);
-    draw_bitmap_text(
-        &mut canvas,
-        56,
-        80,
-        &format!("MINECRAFT {} - RECETA", data.version),
-        1,
-        muted,
-    );
+    draw_bitmap_text(&mut canvas, 56, 80, "RECETA", 1, muted);
 
     fill_rect(&mut canvas, 40, 125, 500, 550, Rgba([28, 35, 51, 255]));
     stroke_rect(&mut canvas, 40, 125, 500, 550, Rgba([64, 77, 104, 255]));
     fill_rect(&mut canvas, 580, 125, 480, 550, Rgba([28, 35, 51, 255]));
     stroke_rect(&mut canvas, 580, 125, 480, 550, Rgba([64, 77, 104, 255]));
 
-    draw_bitmap_text(&mut canvas, 70, 150, "CUADRICULA 3X3", 2, accent);
-    draw_bitmap_text(&mut canvas, 610, 150, "RESULTADO", 2, accent);
-
     let cell_size = 126;
     let gap = 12;
-    let grid_x = 74;
-    let grid_y = 205;
+    let grid_x = 89;
+    let grid_y = 199;
     for row in 0..3 {
         for column in 0..3 {
             let x = grid_x + column * (cell_size + gap);
@@ -1278,7 +1264,7 @@ fn render_recipe_png(
     stroke_rect(&mut canvas, 725, 215, 190, 190, Rgba([129, 140, 248, 255]));
     draw_item_icon(&mut canvas, textures.get(&recipe.result.name), 750, 240, 140);
     draw_centered_text(&mut canvas, 820, 423, &recipe.result.display_name.to_ascii_uppercase(), 1, white);
-    draw_centered_text(&mut canvas, 820, 447, &format!("RESULTADO X{}", recipe.result_count), 1, muted);
+    draw_centered_text(&mut canvas, 820, 447, &format!("X{}", recipe.result_count), 1, muted);
 
     draw_bitmap_text(&mut canvas, 610, 470, "MATERIALES NECESARIOS", 2, accent);
     let mut ingredients = BTreeMap::<String, (String, u32)>::new();
@@ -1293,12 +1279,6 @@ fn render_recipe_png(
         draw_item_icon(&mut canvas, textures.get(item_name), x, y, 28);
         let label = format!("{}X {}", count, display_name.to_ascii_uppercase());
         draw_bitmap_text(&mut canvas, x + 36, y + 10, &label, 1, white);
-    }
-
-    if recipe.shapeless {
-        draw_bitmap_text(&mut canvas, 74, 635, "SIN ORDEN: CUALQUIER CASILLA", 1, muted);
-    } else {
-        draw_bitmap_text(&mut canvas, 74, 635, "COLOCA LOS OBJETOS EN ESTE ORDEN", 1, muted);
     }
 
     let mut output = Cursor::new(Vec::new());
