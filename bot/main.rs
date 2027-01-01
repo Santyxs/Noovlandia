@@ -1784,12 +1784,17 @@ fn asks_server_status(question: &str) -> bool {
         .collect();
     let has = |options: &[&str]| words.iter().any(|word| options.contains(word));
 
-    let players = has(&["cuantos", "cuantas", "cuanta"])
-        && has(&["jugadores", "gente", "personas", "usuarios"])
-        && has(&["online", "conectados", "conectadas", "jugando", "servidor", "server", "ahora"]);
+    let players = has(&["cuantos", "cuantas", "cuanta", "numero", "cantidad"])
+        && has(&["jugadores", "gente", "personas", "usuarios", "players"])
+        && has(&[
+            "hay", "estan", "online", "conectados", "conectadas", "conectada", "conectado",
+            "jugando", "servidor", "server", "noovlandia", "ahora",
+        ])
+        // Preguntas sobre grupos del juego, no sobre quién está conectado.
+        && !has(&["clan", "clanes", "isla", "equipo", "party", "caben", "maximo", "puede", "pueden"]);
     // "como ..." suele preguntar por otra cosa ("como abro un servidor").
     let state = !has(&["como"])
-        && has(&["servidor", "server"])
+        && has(&["servidor", "server", "noovlandia"])
         && has(&["abierto", "caido", "cayo", "online", "offline", "encendido", "apagado", "activo", "on", "off"]);
     players || state
 }
@@ -2433,7 +2438,7 @@ mod tests {
 
     #[test]
     fn detects_server_status_questions() {
-        for question in ["¿El servidor está abierto?", "se ha caído el server", "cuántos jugadores hay conectados", "cuanta gente hay ahora"] {
+        for question in ["¿El servidor está abierto?", "se ha caído el server", "cuántos jugadores hay conectados", "cuanta gente hay ahora", "¿Cuántos jugadores hay?", "cantidad de jugadores conectados actualmente", "hay gente? cuantos jugadores hay en noovlandia"] {
             assert!(super::asks_server_status(question), "{question}");
         }
         for question in ["como abro un servidor online", "cuántos jugadores puede tener un clan", "cómo hago una tarta"] {
