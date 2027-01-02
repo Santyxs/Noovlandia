@@ -1843,6 +1843,10 @@ async fn server_status(http: &reqwest::Client) -> String {
         .unwrap_or_else(|| "No he podido comprobar el estado ahora mismo.".to_string())
 }
 
+fn history_key(user: u64, channel: u64) -> String {
+    format!("{user}:{channel}")
+}
+
 /// La descripción de un embed admite 4096 caracteres.
 fn split_message(text: &str) -> Vec<String> {
     const LIMIT: usize = 4096;
@@ -1990,7 +1994,8 @@ impl EventHandler for Bot {
             }
             return;
         }
-        let user_key = message.author.id.to_string();
+        // Cada canal y cada privado tienen su propia conversación: lo privado no pasa al canal.
+        let user_key = history_key(message.author.id.get(), message.channel_id.get());
 
         let lock = self.user_locks.lock().await.entry(user_key.clone()).or_default().clone();
         let _lock_guard = lock.lock().await;
@@ -2180,10 +2185,12 @@ async fn main() {
             None
         }
     };
-    let history = fs::read(MEMORY_FILE)
+    let mut history: HashMap<String, Vec<Value>> = fs::read(MEMORY_FILE)
         .ok()
         .and_then(|data| serde_json::from_slice(&data).ok())
         .unwrap_or_default();
+    // Se descartan las conversaciones antiguas, que mezclaban canales y privados.
+    history.retain(|key, _| key.contains(':'));
 
     let channels = fs::read(CHANNELS_FILE)
         .ok()
@@ -2393,6 +2400,11 @@ mod tests {
         assert!(text.ends_with("**3**") && !text.contains(super::SERVER_ADDRESS));
         let down = super::describe_server_status(&serde_json::json!({"online": false})).unwrap();
         assert!(down.contains(super::STAFF_MARKER));
+    }
+
+    #[test]
+    fn keeps_a_history_per_channel() {
+        assert_ne!(super::history_key(1, 10), super::history_key(1, 20));
     }
 
     #[test]
